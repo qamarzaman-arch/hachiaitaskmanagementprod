@@ -1,0 +1,229 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  name      String
+  email     String   @unique
+  password  String
+  role      String   @default("team_member") // "team_member", "lead", or "manager"
+  avatar    String?
+  department String?
+  isActive  Boolean  @default(true)
+  lastLogin DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations (inverse sides)
+  createdProjects    Project[]    @relation("ProjectCreator")
+  assignedProjects   Project[]    @relation("ProjectAssignees")
+  createdTasks       Task[]       @relation("TaskCreator")
+  assignedTasks      Task[]       @relation("TaskAssignee")
+  createdSupportLogs SupportLog[] @relation("SupportLogCreator")
+  peSupportLogs      SupportLog[] @relation("SupportLogPE")
+  createdVendors     Vendor[]     @relation("VendorCreator")
+  timeLogs           TimeLog[]    @relation("TimeLogUser")
+  createdAuditLogs   AuditLog[]   @relation("AuditLogCreator")
+  undoneAuditLogs    AuditLog[]   @relation("AuditLogUndoer")
+}
+
+model Project {
+  id              String   @id @default(uuid())
+  name            String
+  clientName      String
+  description     String?
+  status          String   @default("active") // "active", "completed", "on_hold"
+  initialScope    Int      @default(0)
+  additionalScope Int      @default(0)
+  completedScope  Int      @default(0)
+  color           String   @default("#6366f1")
+  startDate       DateTime @default(now())
+  endDate         DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Managed by (Team Lead / Admin)
+  createdById     String
+  createdBy       User     @relation("ProjectCreator", fields: [createdById], references: [id])
+
+  // Assigned PEs
+  assignedPEs     User[]   @relation("ProjectAssignees")
+
+  // Inverse relations
+  processes       Process[]
+  tasks           Task[]
+  supportLogs     SupportLog[]
+  vendors         Vendor[]
+}
+
+model Process {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  status      String   @default("active") // "active", "completed", "on_hold"
+  color       String   @default("#6366f1")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Inverse relations
+  tasks       Task[] @relation("processRelation")
+}
+
+model Task {
+  id             String    @id @default(uuid())
+  title          String
+  description    String?
+  taskType       String    // "new_pe_work", "manual_validation", "support", etc.
+  priority       String    @default("medium") // "high", "medium", "low"
+  status         String    @default("pending") // "pending", "in_progress", "completed"
+  completionPercent Int?   
+  latestComment  String?
+  clientName     String?
+  ownerOfProject String?
+  activityType   String?   // "Routine Execution", "IDW Training", etc.
+  projectPhase   String?   // "Onboarding", "Environment Readiness", etc.
+  
+  startDate      DateTime?
+  dueDate        DateTime?
+  actualDueDate  DateTime?
+  completedAt    DateTime?
+  
+  estimatedTime  Int       @default(0) // in minutes
+  actualTime     Int       @default(0) // in minutes
+  
+  timerActive         Boolean   @default(false)
+  timerStartedAt      DateTime?
+  position            Int       @default(0)
+  dueDateChangeCount  Int       @default(0)
+  
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  // Relations
+  projectId      String?
+  project        Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  processId      String?
+  processRelation Process?  @relation("processRelation", fields: [processId], references: [id], onDelete: SetNull)
+
+  assignedToId   String?
+  assignedTo     User?     @relation("TaskAssignee", fields: [assignedToId], references: [id])
+  
+  createdById    String
+  createdBy      User      @relation("TaskCreator", fields: [createdById], references: [id])
+
+  timeLogs       TimeLog[]
+  tags           Tag[]
+  supportLogs    SupportLog[]
+}
+
+// Emulate tags array of strings from mongoose
+model Tag {
+  id     String @id @default(uuid())
+  name   String
+  taskId String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+}
+
+model TimeLog {
+  id        String    @id @default(uuid())
+  startTime DateTime
+  endTime   DateTime?
+  duration  Int       @default(0) // in minutes
+
+  // Relations
+  taskId    String
+  task      Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  
+  loggedById String?
+  loggedBy   User?    @relation("TimeLogUser", fields: [loggedById], references: [id])
+}
+
+model SupportLog {
+  id          String    @id @default(uuid())
+  issueType   String    // "support", "maintenance"
+  description String
+  resolution  String?
+  timeSpent   Int       @default(0) // in minutes
+  date        DateTime  @default(now())
+  status      String    @default("open") // "open", "resolved"
+  resolvedAt  DateTime?
+  
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  projectId   String
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  
+  peId        String
+  pe          User      @relation("SupportLogPE", fields: [peId], references: [id])
+  
+  createdById String
+  createdBy   User      @relation("SupportLogCreator", fields: [createdById], references: [id])
+
+  taskId      String?
+  task        Task?     @relation(fields: [taskId], references: [id], onDelete: SetNull)
+}
+
+model Workload {
+  id         String   @id @default(uuid())
+  peName     String
+  project    String
+  task       String
+  occupancy  Float
+  bandwidth  Float
+  reviewer   String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Vendor {
+  id             String   @id @default(uuid())
+  vendorName     String
+  promptCreated  Boolean  @default(false)
+  status         String   @default("pending")
+  notes          String?
+  vendorType     String?
+  country        String?
+  completedDate  DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  projectId      String
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  createdById    String
+  createdBy      User     @relation("VendorCreator", fields: [createdById], references: [id])
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  entityType  String
+  entityId    String
+  action      String
+  beforeData  Json?
+  afterData   Json?
+  createdAt   DateTime @default(now())
+
+  createdById String
+  createdBy   User     @relation("AuditLogCreator", fields: [createdById], references: [id])
+
+  undoneAt    DateTime?
+  undoneById  String?
+  undoneBy    User?    @relation("AuditLogUndoer", fields: [undoneById], references: [id])
+}
